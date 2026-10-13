@@ -9,6 +9,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use ModulesShoppingComplex\Analytics\Repositories\GrowthAnalyticsRepository;
+use ModulesShoppingComplex\Billing\Repositories\CoinLedgerRepository;
+use ModulesShoppingComplex\Shared\Support\ReportPeriods;
 use ModulesShoppingComplex\WhatsApp\Enums\WhatsAppInteractionEventEnum;
 
 final readonly class GrowthAnalyticsService
@@ -36,6 +38,7 @@ final readonly class GrowthAnalyticsService
 
     public function __construct(
         private GrowthAnalyticsRepository $repository,
+        private CoinLedgerRepository $coinLedger,
     ) {}
 
     public function getGrowthMetrics(string $granularity = 'week'): array
@@ -119,6 +122,9 @@ final readonly class GrowthAnalyticsService
         );
         $newPaid = $this->rollup($this->repository->newSubscriptionsByDate($since), $buckets);
         $activeVendors = $this->activeVendorsPerBucket($buckets, $since);
+        $revenuePeriods = $this->revenuePeriods($buckets);
+        $packRevenue = $this->repository->collectedByPeriod($revenuePeriods);
+        $leadRevenue = $this->coinLedger->leadRevenueByPeriod($revenuePeriods);
 
         $totalVendors = $this->repository->vendorsBefore($since);
         $totalProducts = $this->repository->productsBefore($since);
@@ -142,12 +148,34 @@ final readonly class GrowthAnalyticsService
                 'no_results' => $noResults[$key],
                 'new_paid_subscriptions' => $newPaid[$key],
                 'active_vendors' => $activeVendors[$key],
+                'pack_revenue' => $packRevenue[$key],
+                'lead_revenue' => $leadRevenue[$key]['revenue'],
                 'total_vendors' => $totalVendors,
                 'total_products' => $totalProducts,
             ];
         }
 
         return $rows;
+    }
+
+    /**
+     * Buckets as calendar days in the report timezone, so money lands in the
+     * Nigerian day it was paid.
+     *
+     * @return array<string, array{0: CarbonImmutable, 1: CarbonImmutable}>
+     */
+    private function revenuePeriods(array $buckets): array
+    {
+        $periods = [];
+
+        foreach ($buckets as $bucket) {
+            $periods[$bucket['key']] = [
+                ReportPeriods::day($bucket['start']->toDateString()),
+                ReportPeriods::day($bucket['end']->toDateString()),
+            ];
+        }
+
+        return $periods;
     }
 
     private function rollup(Collection $daily, array $buckets): array

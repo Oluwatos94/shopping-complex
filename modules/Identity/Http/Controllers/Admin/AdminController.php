@@ -16,6 +16,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use ModulesShoppingComplex\Analytics\Services\AdminAnalyticsService;
 use ModulesShoppingComplex\Analytics\Services\GrowthAnalyticsService;
+use ModulesShoppingComplex\Identity\Http\Requests\Admin\AdminDashboardRequest;
 use ModulesShoppingComplex\Identity\Http\Requests\Admin\SendAdminInviteRequest;
 use ModulesShoppingComplex\Identity\Http\Requests\Admin\SendVendorReminderRequest;
 use ModulesShoppingComplex\Identity\Models\User;
@@ -24,6 +25,7 @@ use ModulesShoppingComplex\Identity\Services\Auth\AuthService;
 use ModulesShoppingComplex\Identity\Services\VendorOnboardingService;
 use ModulesShoppingComplex\Identity\Services\VendorReminderService;
 use ModulesShoppingComplex\Shared\Pagination\PageSize;
+use ModulesShoppingComplex\Shared\Support\ReportPeriods;
 
 class AdminController extends Controller
 {
@@ -37,11 +39,16 @@ class AdminController extends Controller
         private readonly AuthService $authService,
     ) {}
 
-    public function stats(Request $request): Response|JsonResponse
+    public function stats(AdminDashboardRequest $request): Response|JsonResponse
     {
+        $from = $request->from();
+        $to = $request->to();
+
         $data = [
             ...$this->adminAnalyticsService->getPlatformStats(),
-            'botStats' => $this->adminAnalyticsService->getPlatformBotStats(),
+            'botStats' => $this->adminAnalyticsService->getPlatformBotStats($from, $to->addDay()),
+            'period' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            'today' => ReportPeriods::today()->toDateString(),
         ];
 
         if ($request->wantsJson()) {

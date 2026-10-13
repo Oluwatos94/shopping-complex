@@ -9,13 +9,21 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\LazyCollection;
 use ModulesShoppingComplex\Billing\Enums\CoinLedgerTypeEnum;
+use ModulesShoppingComplex\Billing\Models\BillableLead;
 use ModulesShoppingComplex\Billing\Models\CoinLedgerEntry;
+use ModulesShoppingComplex\Billing\Models\CoinPurchase;
+use ModulesShoppingComplex\Billing\Support\CoinValuation;
+use ModulesShoppingComplex\Shared\Support\ReportPeriods;
 
 class CoinLedgerRepository
 {
+    private const IN_CHUNK = 1000;
+
     public function replayBalance(int $vendorId): int
     {
         return (int) CoinLedgerEntry::where('vendor_id', $vendorId)->sum('amount');
@@ -102,6 +110,168 @@ class CoinLedgerRepository
             'coins_expired' => -$sumOf([CoinLedgerTypeEnum::EXPIRY]),
             'outstanding_liability' => (int) CoinLedgerEntry::where('created_at', '<=', $to)->sum('amount'),
         ];
+    }
+
+    /**
+     * Naira earned by charging vendors for leads, net of refunds, valued by
+     * CoinValuation. Refunds count in the period they were made.
+     *
+     * @return array{revenue: float, leads: int}
+     */
+    public function leadRevenue(CarbonInterface $from, CarbonInterface $to): array
+    {
+        return $this->leadRevenueByPeriod(['range' => [$from, $to]])['range'];
+    }
+
+    /**
+     * One pass over the ledger for any number of periods; rows are summed in
+     * the database, so cost tracks lots and refunded leads, not charges.
+     *
+     * @param  array<string, array{0: CarbonInterface, 1: CarbonInterface}>  $periods
+     * @return array<string, array{revenue: float, leads: int}>
+     */
+    public function leadRevenueByPeriod(array $periods): array
+    {
+        $debits = $this->leadEntriesByPeriod(CoinLedgerTypeEnum::DEBIT, $periods)
+            ->selectRaw('lot_id, -SUM(amount) as coins')
+            ->groupBy('period', 'lot_id')
+            ->get();
+
+        $credits = $this->leadEntriesByPeriod(CoinLedgerTypeEnum::CREDIT, $periods)
+            ->selectRaw('reference_id, SUM(amount) as coins')
+            ->groupBy('period', 'reference_id')
+            ->get();
+
+        $leads = $this->leadEntriesByPeriod(CoinLedgerTypeEnum::DEBIT, $periods)
+            ->selectRaw('COUNT(DISTINCT reference_id) as total')
+            ->groupBy('period')
+            ->pluck('total', 'period');
+
+        $valuation = $this->valuation(
+            $debits->pluck('lot_id')->filter()->map(fn ($id): int => (int) $id)->all(),
+            $credits->pluck('reference_id')->map(fn ($id): int => (int) $id)->all(),
+        );
+
+        $revenue = array_fill_keys(array_keys($periods), 0.0);
+
+        foreach ($debits as $row) {
+            if (isset($revenue[$row->period])) {
+                $revenue[$row->period] += (int) $row->coins * $valuation->lotRate((int) $row->lot_id);
+            }
+        }
+
+        foreach ($credits as $row) {
+            if (isset($revenue[$row->period])) {
+                $revenue[$row->period] -= (int) $row->coins * $valuation->leadRate((int) $row->reference_id);
+            }
+        }
+
+        $report = [];
+
+        foreach ($revenue as $key => $total) {
+            $report[$key] = ['revenue' => round($total, 2), 'leads' => (int) ($leads[$key] ?? 0)];
+        }
+
+        return $report;
+    }
+
+    /**
+     * @param  array<string, array{0: CarbonInterface, 1: CarbonInterface}>  $periods
+     */
+    private function leadEntriesByPeriod(CoinLedgerTypeEnum $type, array $periods): QueryBuilder
+    {
+        [$bucket, $bindings] = ReportPeriods::bucketCase('created_at', $periods);
+        [$from, $to] = ReportPeriods::span($periods);
+
+        return DB::table(CoinLedgerEntry::getTableName())
+            ->selectRaw("{$bucket} as period", $bindings)
+            ->where('type', $type->value)
+            ->where('reference_type', (new BillableLead)->getMorphClass())
+            ->where('created_at', '>=', $from)
+            ->where('created_at', '<', $to);
+    }
+
+    /**
+     * Loads every lot and refunded lead the given ones depend on, one level per
+     * round trip, so valuing needs no further queries.
+     *
+     * @param  list<int>  $lotIds
+     * @param  list<int>  $leadIds
+     */
+    private function valuation(array $lotIds, array $leadIds): CoinValuation
+    {
+        $lots = [];
+        $leadDebits = [];
+
+        while (true) {
+            $lotIds = array_values(array_diff(array_unique($lotIds), array_keys($lots)));
+            $leadIds = array_values(array_diff(array_unique($leadIds), array_keys($leadDebits)));
+
+            if ($lotIds === [] && $leadIds === []) {
+                return new CoinValuation($lots, $leadDebits, (float) config('billing.coins.naira_value'));
+            }
+
+            $nextLots = [];
+            $nextLeads = [];
+
+            foreach (array_chunk($lotIds, self::IN_CHUNK) as $chunk) {
+                foreach ($this->lotsWithPrice($chunk) as $lot) {
+                    $lots[(int) $lot->id] = [
+                        'type' => (string) $lot->type,
+                        'reference_id' => $lot->reference_id !== null ? (int) $lot->reference_id : null,
+                        'price' => $lot->price !== null ? (int) $lot->price : null,
+                        'coins' => $lot->coins !== null ? (int) $lot->coins : null,
+                    ];
+
+                    if ($lot->type === CoinLedgerTypeEnum::CREDIT->value && $lot->reference_id !== null) {
+                        $nextLeads[] = (int) $lot->reference_id;
+                    }
+                }
+            }
+
+            // Unknown lots stay unvalued (worth nothing) rather than re-queried forever.
+            foreach ($lotIds as $id) {
+                $lots[$id] ??= ['type' => '', 'reference_id' => null, 'price' => null, 'coins' => null];
+            }
+
+            foreach (array_chunk($leadIds, self::IN_CHUNK) as $chunk) {
+                foreach ($chunk as $id) {
+                    $leadDebits[$id] = [];
+                }
+
+                $rows = DB::table(CoinLedgerEntry::getTableName())
+                    ->selectRaw('reference_id, lot_id, -SUM(amount) as coins')
+                    ->where('type', CoinLedgerTypeEnum::DEBIT->value)
+                    ->where('reference_type', (new BillableLead)->getMorphClass())
+                    ->whereIn('reference_id', $chunk)
+                    ->whereNotNull('lot_id')
+                    ->groupBy('reference_id', 'lot_id')
+                    ->get();
+
+                foreach ($rows as $row) {
+                    $leadDebits[(int) $row->reference_id][(int) $row->lot_id] = (int) $row->coins;
+                    $nextLots[] = (int) $row->lot_id;
+                }
+            }
+
+            $lotIds = $nextLots;
+            $leadIds = $nextLeads;
+        }
+    }
+
+    /**
+     * @param  list<int>  $lotIds
+     * @return BaseCollection<int, \stdClass>
+     */
+    private function lotsWithPrice(array $lotIds): BaseCollection
+    {
+        return DB::table(CoinLedgerEntry::getTableName().' as lot')
+            ->leftJoin(CoinPurchase::getTableName().' as purchase', function (JoinClause $join): void {
+                $join->on('purchase.id', '=', 'lot.reference_id')
+                    ->where('lot.reference_type', (new CoinPurchase)->getMorphClass());
+            })
+            ->whereIn('lot.id', $lotIds)
+            ->get(['lot.id', 'lot.type', 'lot.reference_id', 'purchase.price', 'purchase.coins']);
     }
 
     /**

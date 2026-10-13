@@ -1,6 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import AdminLayout from '@/components/Admin/AdminLayout';
-import { BROWN, LIGHT, OLIVE, PEACH } from '@/components/Admin/growth/chartTheme';
+import { BROWN, LIGHT, OLIVE, PEACH, formatCurrency } from '@/components/Admin/growth/chartTheme';
 import ActivationFunnel from '@/components/Admin/growth/partials/ActivationFunnel';
 import CumulativeChart from '@/components/Admin/growth/partials/CumulativeChart';
 import GranularityToggle from '@/components/Admin/growth/partials/GranularityToggle';
@@ -22,6 +22,11 @@ const ACTIVITY_LINES: TrendLine[] = [
     { dataKey: 'contacts', name: 'Contacts', color: PEACH },
     { dataKey: 'active_vendors', name: 'Vendors contacted', color: BROWN },
     { dataKey: 'no_results', name: 'No results', color: LIGHT },
+];
+
+const REVENUE_LINES: TrendLine[] = [
+    { dataKey: 'pack_revenue', name: 'Coin pack sales', color: OLIVE },
+    { dataKey: 'lead_revenue', name: 'Lead revenue', color: PEACH },
 ];
 
 export default function Growth({
@@ -85,6 +90,16 @@ export default function Growth({
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
                     <ActivationFunnel steps={funnel} />
                     <SupplyHealth supply={supply} />
+                </div>
+
+                <div className="mb-5">
+                    <TrendChart
+                        title="Revenue"
+                        subtitle={`Coin pack sales vs paid coins spent on leads, per ${periodWord}`}
+                        data={chartData}
+                        lines={REVENUE_LINES}
+                        formatValue={formatCurrency}
+                    />
                 </div>
 
                 <div className="mb-5">

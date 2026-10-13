@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace ModulesShoppingComplex\Analytics\Services;
 
+use Carbon\CarbonInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use ModulesShoppingComplex\Billing\Enums\AnchorTransactionKindEnum;
 use ModulesShoppingComplex\Billing\Enums\CoinPurchaseStatusEnum;
 use ModulesShoppingComplex\Billing\Models\AnchorTransaction;
 use ModulesShoppingComplex\Billing\Models\CoinPurchase;
+use ModulesShoppingComplex\Billing\Repositories\CoinLedgerRepository;
 use ModulesShoppingComplex\Catalog\Models\Product;
 use ModulesShoppingComplex\Identity\Enums\VendorOnboardingStatusEnum;
 use ModulesShoppingComplex\Identity\Models\User;
@@ -17,6 +19,7 @@ use ModulesShoppingComplex\Identity\Models\VendorOnboarding;
 use ModulesShoppingComplex\Identity\Services\ReferralService;
 use ModulesShoppingComplex\Shared\Pagination\PageSize;
 use ModulesShoppingComplex\Shared\Support\LikeTerm;
+use ModulesShoppingComplex\Shared\Support\ReportPeriods;
 use ModulesShoppingComplex\WhatsApp\Enums\WhatsAppInteractionEventEnum;
 
 final readonly class AdminAnalyticsService
@@ -27,6 +30,7 @@ final readonly class AdminAnalyticsService
 
     public function __construct(
         private ReferralService $referralService,
+        private CoinLedgerRepository $coinLedger,
     ) {}
 
     /**
@@ -303,10 +307,11 @@ final readonly class AdminAnalyticsService
 
     /**
      * Get platform-wide WhatsApp bot statistics for the admin dashboard.
+     * Revenue covers [$revenueFrom, $revenueTo).
      *
      * @return array<string, mixed>
      */
-    public function getPlatformBotStats(): array
+    public function getPlatformBotStats(CarbonInterface $revenueFrom, CarbonInterface $revenueTo): array
     {
         $startOfMonth = now()->startOfMonth();
 
@@ -323,15 +328,18 @@ final readonly class AdminAnalyticsService
 
         $completed = CoinPurchaseStatusEnum::COMPLETED->value;
 
-        $monthlyRevenue = DB::table('coin_purchases')
+        $packRevenue = DB::table('coin_purchases')
             ->where('status', $completed)
-            ->where('paid_at', '>=', $startOfMonth)
+            ->where('paid_at', '>=', ReportPeriods::forStorage($revenueFrom))
+            ->where('paid_at', '<', ReportPeriods::forStorage($revenueTo))
             ->sum('price');
 
         $paidVendors = DB::table('coin_purchases')
             ->where('status', $completed)
             ->distinct()
             ->count('vendor_id');
+
+        $leadRevenue = $this->coinLedger->leadRevenue($revenueFrom, $revenueTo);
 
         return [
             'total_searches' => (int) ($eventCounts[WhatsAppInteractionEventEnum::SEARCH->value] ?? 0),
@@ -340,7 +348,9 @@ final readonly class AdminAnalyticsService
             'searches_this_month' => (int) ($monthlyEventCounts[WhatsAppInteractionEventEnum::SEARCH->value] ?? 0),
             'contacts_this_month' => (int) ($monthlyEventCounts[WhatsAppInteractionEventEnum::CONTACT_REQUESTED->value] ?? 0),
             'paid_vendors' => (int) $paidVendors,
-            'monthly_revenue' => round((float) $monthlyRevenue, 2),
+            'pack_revenue' => round((float) $packRevenue, 2),
+            'lead_revenue' => $leadRevenue['revenue'],
+            'leads_charged' => $leadRevenue['leads'],
         ];
     }
 
