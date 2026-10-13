@@ -12,6 +12,8 @@ export interface GrowthSeriesRow {
     no_results: number;
     new_paid_subscriptions: number;
     active_vendors: number;
+    pack_revenue: number;
+    lead_revenue: number;
     total_vendors: number;
     total_products: number;
 }

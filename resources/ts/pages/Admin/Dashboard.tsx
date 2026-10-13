@@ -1,6 +1,7 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 import AdminLayout from '@/components/Admin/AdminLayout';
+import DateRangeFilter, { DateRange, formatDateRange } from '@/components/Forms/DateRangeFilter';
 
 interface Props {
     users: { total: number; admins: number; vendors: number; customers: number };
@@ -12,8 +13,12 @@ interface Props {
         searches_this_month: number;
         contacts_this_month: number;
         paid_vendors: number;
-        monthly_revenue: number;
+        pack_revenue: number;
+        lead_revenue: number;
+        leads_charged: number;
     };
+    period: DateRange;
+    today: string;
 }
 
 const OLIVE = '#86885e';
@@ -147,7 +152,11 @@ const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?:
     return null;
 };
 
-export default function Dashboard({ users, vendors, botStats }: Props) {
+export default function Dashboard({ users, vendors, botStats, period, today }: Props) {
+    const setPeriod = (range: DateRange) => {
+        router.get('/admin/dashboard', { ...range }, { preserveScroll: true, preserveState: true });
+    };
+
     const formatCurrency = (value: number) =>
         new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(value);
 
@@ -215,16 +224,34 @@ export default function Dashboard({ users, vendors, botStats }: Props) {
                     <p className="text-gray-500 mt-1">Platform performance overview for the current billing cycle.</p>
                 </div>
 
+                {/* Revenue period */}
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-gray-500">
+                        Revenue for <span className="font-semibold text-gray-900">{formatDateRange(period)}</span>
+                    </p>
+                    <DateRangeFilter value={period} onChange={setPeriod} today={today} />
+                </div>
+
                 {/* KPI Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
                     <KpiCard
-                        label="Monthly Revenue"
-                        value={formatCurrency(botStats.monthly_revenue)}
+                        label="Pack Revenue"
+                        value={formatCurrency(botStats.pack_revenue)}
                         trend="up"
                         trendLabel="Coin pack sales"
                         icon={
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        }
+                    />
+                    <KpiCard
+                        label="Lead Revenue"
+                        value={formatCurrency(botStats.lead_revenue)}
+                        subtitle={`${botStats.leads_charged.toLocaleString()} leads charged`}
+                        icon={
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
                             </svg>
                         }
                     />
@@ -412,10 +439,10 @@ export default function Dashboard({ users, vendors, botStats }: Props) {
                         <div className="mt-8 pt-6 border-t border-gray-100">
                             <div className="flex items-center justify-between mb-2">
                                 <span className="text-xs font-semibold text-gray-600 uppercase tracking-widest">
-                                    Monthly Revenue
+                                    Pack Revenue
                                 </span>
                                 <span className="text-sm font-bold text-gray-900">
-                                    {formatCurrency(botStats.monthly_revenue)}
+                                    {formatCurrency(botStats.pack_revenue)}
                                 </span>
                             </div>
                             <div className="w-full bg-gray-100 rounded-full h-2">

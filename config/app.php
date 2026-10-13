@@ -67,6 +67,8 @@ return [
 
     'timezone' => env('APP_TIMEZONE', 'UTC'),
 
+    'report_timezone' => env('APP_REPORT_TIMEZONE', 'Africa/Lagos'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

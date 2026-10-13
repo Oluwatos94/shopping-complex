@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ModulesShoppingComplex\Analytics\Repositories;
 
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,7 @@ use ModulesShoppingComplex\Billing\Enums\CoinPurchaseStatusEnum;
 use ModulesShoppingComplex\Identity\Enums\UserEnum;
 use ModulesShoppingComplex\Identity\Enums\VendorOnboardingStatusEnum;
 use ModulesShoppingComplex\Shared\Repositories\BasePageRepository;
+use ModulesShoppingComplex\Shared\Support\ReportPeriods;
 use ModulesShoppingComplex\WhatsApp\Enums\WhatsAppInteractionEventEnum;
 
 class GrowthAnalyticsRepository extends BasePageRepository
@@ -150,6 +152,28 @@ class GrowthAnalyticsRepository extends BasePageRepository
         }
 
         return round((float) $query->sum('price'), 2);
+    }
+
+    /**
+     * @param  array<string, array{0: CarbonInterface, 1: CarbonInterface}>  $periods
+     * @return array<string, int>
+     */
+    public function collectedByPeriod(array $periods): array
+    {
+        [$bucket, $bindings] = ReportPeriods::bucketCase('paid_at', $periods);
+        [$from, $to] = ReportPeriods::span($periods);
+
+        $totals = $this->completedCoinPurchases()
+            ->where('paid_at', '>=', $from)
+            ->where('paid_at', '<', $to)
+            ->selectRaw("{$bucket} as period, SUM(price) as total", $bindings)
+            ->groupBy('period')
+            ->pluck('total', 'period');
+
+        return array_map(
+            fn (string $key): int => (int) ($totals[$key] ?? 0),
+            array_combine(array_keys($periods), array_keys($periods))
+        );
     }
 
     private function completedCoinPurchases(): Builder

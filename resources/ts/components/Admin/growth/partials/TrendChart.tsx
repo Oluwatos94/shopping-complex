@@ -16,17 +16,18 @@ interface Props {
     data: GrowthSeriesRow[];
     lines: TrendLine[];
     height?: number;
+    formatValue?: (value: number) => string;
 }
 
-export default function TrendChart({ title, subtitle, data, lines, height = 260 }: Props) {
+export default function TrendChart({ title, subtitle, data, lines, height = 260, formatValue }: Props) {
     return (
         <Panel title={title} subtitle={subtitle}>
             <ResponsiveContainer width="100%" height={height}>
                 <LineChart data={data}>
                     <CartesianGrid {...gridProps} />
                     <XAxis dataKey="label" {...axisProps} />
-                    <YAxis {...axisProps} allowDecimals={false} />
-                    <Tooltip content={<ChartTooltip />} />
+                    <YAxis {...axisProps} allowDecimals={false} tickFormatter={formatValue} width={formatValue ? 72 : 60} />
+                    <Tooltip content={<ChartTooltip formatValue={formatValue} />} />
                     <Legend wrapperStyle={legendStyle} />
                     {lines.map((line) => (
                         <Line
