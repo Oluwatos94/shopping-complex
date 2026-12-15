@@ -10,7 +10,7 @@ A GPS-powered marketplace that connects buyers with nearby vendors in real time 
 - **WhatsApp bot** — an AI-assisted bot lets buyers search for products and reach vendors over WhatsApp
 - **Product catalog** — vendors list products with images/video, organised by category
 - **Reviews & ratings** — customer reviews with helpful-vote support
-- **Payments** — vendor subscriptions via Paystack and Stellar (SEP-24 / on-chain recurring charges)
+- **Payments** — vendor subscriptions via Paystack
 - **Vendor onboarding** — self-service registration, onboarding flow, and a vendor dashboard
 - **Notifications & support** — in-app notifications, email fallback, and a support conversation channel
 - **Analytics** — product- and profile-view tracking for vendors and admins
@@ -191,7 +191,7 @@ shopping-complex/
 │   ├── Support/                 # Support conversations & bot
 │   ├── Notifications/           # Notifications & preferences
 │   ├── Analytics/               # Product/profile view tracking
-│   ├── Billing/                 # Subscriptions & payments (Paystack, Stellar)
+│   ├── Billing/                 # Subscriptions & payments
 │   └── WhatsApp/                # WhatsApp API + AI bot
 │       ├── Models/  Enums/  Services/  Repositories/
 │       └── Http/  Jobs/  Events/  Listeners/  Policies/  Contracts/
