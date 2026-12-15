@@ -52,7 +52,7 @@ Domains:
 | `Support/` | Support conversations, escalation, support bot |
 | `Notifications/` | In-app + email notifications and preferences |
 | `Analytics/` | Product- and profile-view tracking |
-| `Billing/` | Subscriptions and payments (Paystack + Stellar) |
+| `Billing/` | Subscriptions and payments (Paystack) |
 | `WhatsApp/` | WhatsApp API integration and AI bot |
 
 ## Prerequisites
