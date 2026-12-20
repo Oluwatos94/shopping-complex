@@ -144,18 +144,29 @@ final readonly class GeminiClient implements AiChatClient
     {
         return match ($block['type'] ?? '') {
             'text' => ['text' => (string) ($block['text'] ?? '')],
-            'tool_use' => ['functionCall' => [
-                'name' => (string) ($block['name'] ?? ''),
-                'args' => (object) ((array) ($block['input'] ?? [])),
-            ]],
+            'tool_use' => $this->toolUsePart($block),
             'tool_result' => ['functionResponse' => [
-                // tool_use_id is encoded as "name::uniqid" so we can recover the
-                // function name Gemini requires (Anthropic results omit it).
                 'name' => $this->nameFromToolUseId((string) ($block['tool_use_id'] ?? '')),
                 'response' => ['result' => (string) ($block['content'] ?? '')],
             ]],
             default => null,
         };
+    }
+
+    /**
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    private function toolUsePart(array $block): array
+    {
+        $part = ['functionCall' => [
+            'name' => (string) ($block['name'] ?? ''),
+            'args' => (object) ((array) ($block['input'] ?? [])),
+        ]];
+
+        $part['thoughtSignature'] = $block['thought_signature'] ?? 'skip_thought_signature_validator';
+
+        return $part;
     }
 
     /**
@@ -200,12 +211,18 @@ final readonly class GeminiClient implements AiChatClient
             if (isset($part['functionCall'])) {
                 $hasToolUse = true;
                 $name = (string) ($part['functionCall']['name'] ?? '');
-                $content[] = [
+                $block = [
                     'type' => 'tool_use',
                     'id' => $name.'::'.uniqid(),
                     'name' => $name,
                     'input' => (array) ($part['functionCall']['args'] ?? []),
                 ];
+
+                if (isset($part['thoughtSignature'])) {
+                    $block['thought_signature'] = (string) $part['thoughtSignature'];
+                }
+
+                $content[] = $block;
 
                 continue;
             }
